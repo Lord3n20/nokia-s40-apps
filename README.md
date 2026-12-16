@@ -17,7 +17,7 @@ You need Java, `jar`, `openssl`, `curl` and the MIDP/CLDC libraries from
 location via `MICROEMU_LIB=/path/to/lib`). The compiler (ecj 4.5.1) is downloaded from Maven
 Central on the first build and checked by SHA-256.
 
-    signal/build.sh          # → signal/dist/Signal.jad + Signal.jar
+    signal/build.sh          # → signal/dist/Signal.jar (only a JAR, no JAD)
     homeassistant/build.sh
 
 `ecj -target cldc1.1` writes classes with StackMap, so no `preverify` step is needed.
@@ -30,11 +30,10 @@ Everything personal goes into `private/`, which is excluded by `.gitignore`:
 |---|---|
 | `signal-url.txt`, `signal-key.txt` | URL and key of the Signal bridge, baked in as `SG-Url` / `SG-Key` |
 | `homeassistant-url.txt`, `homeassistant-key.txt` | the same for the Home Assistant bridge (`HA-Url` / `HA-Key`) |
-| `certificate/certificate.pem`, `certificate/key.pem` | own certificate for signing (optional) |
 | `gammu-bluetooth.rc` | gammu settings for uploading, template in `tools/gammu-bluetooth.rc.example` |
 
-Without these files the apps still build; URL and key are then typed into the settings on the
-phone, and the apps are unsigned.
+URL and key end up in the JAR manifest, so the JAR alone is enough on the phone. Without these
+files the apps still build; URL and key are then typed into the settings on the phone.
 
 ## Getting it onto the phone
 
@@ -42,16 +41,15 @@ phone, and the apps are unsigned.
 
 Close the app on the phone first. gammu's final "file does not exist" message is wrong on the 6303i.
 Without Bluetooth: connect the phone over USB as mass storage and run `<app>/COPY.sh`.
-Signed apps need the `.jad` and the `.jar` on the card together; copy both again after every build.
+Only the `.jar` goes onto the card (there is no `.jad`); copy it again after every build.
 
-## Signing, and what the 6303i allows
+## Unsigned, and what the 6303i allows
 
-Unsigned apps ask for permission on every network access. An own certificate stops that: put the
-certificate (DER) into the phone's folder `d:/predefhiddenfolder/certificates/user`, and make its
-entry in `ext_info.sys` list the usage "code signing" (OID 1.3.6.1.5.5.7.3.3). After that the
-phone trusts apps signed with this certificate.
+The apps are plain JARs without a JAD, so they are unsigned: MIDP 2 keeps the signature in the
+JAD. The phone therefore asks before network access; in the app's settings on the phone
+(*Options → App access*) set network access to "Ask first time" where offered.
 
-Limits that stay even when signed:
+Further limits:
 
 - Java apps do not run in the background; `Nokia-MIDlet-No-Exit` is ignored.
 - Auto start (PushRegistry alarm) and network access cannot both be set to "always allowed"
