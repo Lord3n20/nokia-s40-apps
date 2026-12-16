@@ -1,10 +1,10 @@
 # Shared part of the build.sh scripts, included with "source".
 #
-# build_app NAME PREFIX "extra jars" "extra manifest lines" sign(yes|no)
-#   compiles src/*.java (CLDC 1.1 / MIDP 2.0) into dist/NAME.jar + dist/NAME.jad.
-#   URL and key from ../private/<app>-url.txt and <app>-key.txt are baked in as
-#   PREFIX-Url / PREFIX-Key, so nothing has to be typed on the phone.
-#   Signs with ../private/certificate/ (certificate.pem + key.pem) if present.
+# build_app NAME PREFIX "extra jars" "extra manifest lines"
+#   compiles src/*.java (CLDC 1.1 / MIDP 2.0) into dist/NAME.jar, nothing else:
+#   only the JAR goes onto the phone, there is no JAD.
+#   URL and key from ../private/<app>-url.txt and <app>-key.txt are baked into the
+#   JAR manifest as PREFIX-Url / PREFIX-Key, so nothing has to be typed on the phone.
 #
 # ecj -target cldc1.1 writes class version 45.3 including StackMap, so no preverify is needed.
 # The MIDP/CLDC APIs come from MicroEmulator (Arch: AUR package microemulator).
@@ -27,7 +27,7 @@ ecj() {
 }
 
 build_app() {
-    local name=$1 prefix=$2 extra=$3 lines=$4 sign=$5
+    local name=$1 prefix=$2 extra=$3 lines=$4
     local app
     app=$(basename "$PWD")
     rm -rf build dist && mkdir build dist
@@ -42,18 +42,6 @@ build_app() {
       true
     } > dist/manifest.mf
     jar cfm "dist/$name.jar" dist/manifest.mf -C build . -C res icon.png
-    { cat dist/manifest.mf
-      echo "MIDlet-Jar-URL: $name.jar"
-      echo "MIDlet-Jar-Size: $(stat -c %s "dist/$name.jar")"
-    } > "dist/$name.jad"
     rm dist/manifest.mf
-
-    local c="$P/certificate"
-    if [ "$sign" = yes ] && [ -s "$c/certificate.pem" ] && [ -s "$c/key.pem" ]; then
-        echo "MIDlet-Certificate-1-1: $(openssl x509 -in "$c/certificate.pem" -outform DER | base64 -w0)" >> "dist/$name.jad"
-        echo "MIDlet-Jar-RSA-SHA1: $(openssl dgst -sha1 -sign "$c/key.pem" "dist/$name.jar" | base64 -w0)" >> "dist/$name.jad"
-        echo "done (signed): dist/$name.jar ($(stat -c %s "dist/$name.jar") bytes)"
-    else
-        echo "done: dist/$name.jar ($(stat -c %s "dist/$name.jar") bytes)"
-    fi
+    echo "done: dist/$name.jar ($(stat -c %s "dist/$name.jar") bytes)"
 }

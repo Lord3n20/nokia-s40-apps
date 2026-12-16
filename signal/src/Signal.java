@@ -58,9 +58,9 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
     private static final String TITLE = "Signal";
     private static final int MAX_UPLOAD = 3 * 1024 * 1024;
     /** Messages per answer of the bridge. */
-    private static final int PAGE = 30;
+    /** The phone only ever keeps the newest KEEP messages of a chat (heap, record store). */
+    private static final int KEEP = 20;
     /** Messages kept per chat in the phone memory. */
-    private static final int CACHE = 40;
 
     private final Command cmdRefresh = new Command("Aktualisieren", Command.SCREEN, 3);
     private final Command cmdSettings = new Command("Einstellungen", Command.SCREEN, 4);
@@ -70,7 +70,6 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
     private final Command cmdWrite = new Command("Schreiben", Command.SCREEN, 1);
     private final Command cmdPhoto = new Command("Foto aufnehmen", Command.SCREEN, 2);
     private final Command cmdFile = new Command("Bild senden", Command.SCREEN, 3);
-    private final Command cmdOlder = new Command("Ältere laden", Command.SCREEN, 4);
     private final Command cmdSend = new Command("Senden", Command.OK, 1);
     private final Command cmdCancel = new Command("Abbrechen", Command.BACK, 2);
     private final Command cmdView = new Command("Ansehen", Command.ITEM, 1);
@@ -96,7 +95,6 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
     private Form chat;
     private String chatId;
     private String chatName;
-    private int firstId;
     private int lastId;
     private Hashtable imageLinks = new Hashtable();
     /** Raw lines of the open chat, oldest first, for the cache. */
@@ -297,12 +295,6 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
             display.setCurrent(compose);
         } else if (c == cmdSend && d == compose) {
             sendText(compose.getString());
-        } else if (c == cmdOlder) {
-            enqueue(new Runnable() {
-                public void run() {
-                    loadMessages(false);
-                }
-            });
         } else if (c == cmdFile) {
             browse(null);
         } else if (c == List.SELECT_COMMAND && d == files) {
@@ -403,7 +395,42 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
     private void loadChats() {
         String answer = text(call("chats", null, null));
         showChats(answer, true);
-        cacheWrite("chats", "chats", split(answer, '\n'), 0);
+        String[] lines = split(answer, '\n');
+        cacheWrite("chats", "chats", lines, 0);
+        dropStaleCaches(lines);
+    }
+
+    /** Deletes the record stores of chats that left the list (and leftovers). */
+    static void dropStaleCaches(String[] rows) {
+        Hashtable keep = new Hashtable();
+        for (int i = 0; i < rows.length; i++) {
+            String[] f = split(rows[i], '\t');
+            if (f.length > 0 && f[0].length() > 0) {
+                keep.put(cacheName(f[0]), "");
+            }
+        }
+        if (keep.isEmpty()) {
+            return; // never wipe everything on an empty or odd answer
+        }
+        String[] names = RecordStore.listRecordStores();
+        for (int i = 0; names != null && i < names.length; i++) {
+            String n = names[i];
+            if (n.length() > 1 && n.charAt(0) == 'm' && isHex(n.substring(1)) && !keep.containsKey(n)) {
+                try {
+                    RecordStore.deleteRecordStore(n);
+                } catch (Exception e) {
+                }
+            }
+        }
+    }
+
+    static boolean isHex(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.digit(s.charAt(i), 16) < 0) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Fills the chat list from an answer of the bridge (or the cache). */
@@ -451,7 +478,6 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
     private void openChat(String conv, String name) {
         chatId = conv;
         chatName = name;
-        firstId = 0;
         lastId = 0;
         imageLinks.clear();
         chatLines = new Vector();
@@ -459,7 +485,8 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
         Form form = newChatForm(name);
         Item last = null;
         String[] cached = cacheRead(cacheName(conv), conv);
-        for (int i = 0; cached != null && i < cached.length; i++) {
+        for (int i = cached == null ? 0 : Math.max(0, cached.length - KEEP);
+                cached != null && i < cached.length; i++) {
             String[] f = split(cached[i], '\t');
             if (f.length < 6) {
                 continue;
@@ -470,9 +497,6 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
                 last = items[j];
             }
             int id = Integer.parseInt(f[0]);
-            if (firstId == 0 || id < firstId) {
-                firstId = id;
-            }
             lastId = Math.max(lastId, id);
             chatLines.addElement(cached[i]);
         }
@@ -497,7 +521,6 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
         form.addCommand(cmdWrite);
         form.addCommand(cmdPhoto);
         form.addCommand(cmdFile);
-        form.addCommand(cmdOlder);
         form.addCommand(cmdRefresh);
         form.addCommand(cmdBack);
         form.setCommandListener(this);
@@ -505,93 +528,76 @@ public class Signal extends MIDlet implements CommandListener, ItemCommandListen
     }
 
     /**
-     * newer: what came after the last shown message, otherwise the page
-     * before the first one. An empty chat (or one that missed more than a
-     * page) gets the newest page, built off screen because the phone redraws
-     * a visible form after every single item.
+     * Fetches what came after the last shown message (the bridge only ever
+     * answers from the newest KEEP of the chat), appends it and drops the
+     * oldest, so the form, the lines and the record store never hold more
+     * than KEEP messages. An empty chat is built off screen because the
+     * phone redraws a visible form after every single item.
      */
-    private void loadMessages(boolean newer) {
+    private void loadMessages(boolean notifyNew) {
         Form form = chat;
         String conv = chatId;
         if (form == null) {
             return;
         }
-        boolean notify = newer && quiet;
-        if (lastId == 0) {
-            newer = false;
+        boolean notify = notifyNew && quiet;
+        String req = "msgs\t" + conv + "\t" + lastId + "\t0";
+        String[] lines = split(text(call(req, null, null)), '\n');
+        if (form != chat) {
+            return; // the chat was closed meanwhile
         }
-        boolean append = newer || firstId == 0;
-        Form target = form.size() == 0 ? newChatForm(chatName) : form;
+        Vector fresh = new Vector();
+        for (int i = 0; i < lines.length; i++) {
+            String[] f = split(lines[i], '\t');
+            if (f.length >= 6 && Integer.parseInt(f[0]) > lastId) {
+                fresh.addElement(lines[i]);
+            }
+        }
+        if (fresh.isEmpty()) {
+            return;
+        }
+        Form target = form;
+        if (form.size() == 0 || fresh.size() >= KEEP) {
+            // Nothing shown yet, or everything shown is outdated: start fresh.
+            target = newChatForm(chatName);
+            chatLines.removeAllElements();
+            imageLinks.clear();
+        }
         boolean incoming = false;
-        boolean added = false;
         Item last = null;
-        int at = 0;
-        int lineAt = 0;
-        while (true) {
-            String req = "msgs\t" + conv + "\t" + (newer ? lastId : 0) + "\t" + (newer ? 0 : firstId);
-            String[] lines = split(text(call(req, null, null)), '\n');
-            if (form != chat) {
-                return; // the chat was closed meanwhile
+        for (int i = Math.max(0, fresh.size() - KEEP); i < fresh.size(); i++) {
+            String line = (String) fresh.elementAt(i);
+            String[] f = split(line, '\t');
+            Item[] items = messageItems(f);
+            for (int j = 0; j < items.length; j++) {
+                target.append(items[j]);
+                last = items[j];
             }
-            if (newer && lines.length >= PAGE) {
-                // Too much missed: start over with the newest page.
-                firstId = 0;
-                lastId = 0;
-                chatLines.removeAllElements();
-                imageLinks.clear();
-                target = newChatForm(chatName);
-                newer = false;
-                append = true;
-                continue;
+            chatLines.addElement(line);
+            lastId = Math.max(lastId, Integer.parseInt(f[0]));
+            incoming |= "0".equals(f[1]);
+        }
+        // Drop the oldest messages beyond KEEP, with their image links.
+        while (chatLines.size() > KEEP) {
+            String[] f = split((String) chatLines.elementAt(0), '\t');
+            int n = 1 + (f.length >= 6 && f[5].length() > 0 ? split(f[5], ',').length : 0);
+            for (int j = 0; j < n && target.size() > 0; j++) {
+                imageLinks.remove(target.get(0));
+                target.delete(0);
             }
-            for (int i = 0; i < lines.length; i++) {
-                String[] f = split(lines[i], '\t');
-                if (f.length < 6) {
-                    continue;
-                }
-                int id = Integer.parseInt(f[0]);
-                if (append ? id <= lastId : id >= firstId) {
-                    continue;
-                }
-                Item[] items = messageItems(f);
-                for (int j = 0; j < items.length; j++) {
-                    if (append) {
-                        target.append(items[j]);
-                    } else {
-                        target.insert(at++, items[j]);
-                    }
-                    last = items[j];
-                }
-                if (append) {
-                    chatLines.addElement(lines[i]);
-                } else {
-                    chatLines.insertElementAt(lines[i], lineAt++);
-                }
-                if (firstId == 0 || id < firstId) {
-                    firstId = id;
-                }
-                lastId = Math.max(lastId, id);
-                incoming |= "0".equals(f[1]);
-                added = true;
-            }
-            break;
+            chatLines.removeElementAt(0);
         }
         boolean shown = display.getCurrent() == form;
         if (target != form) {
             chat = target;
-            if (shown && last == null) {
-                display.setCurrent(target);
-            }
         }
         if (notify && incoming) {
             notifyNew();
         }
-        if (last != null && append && shown) {
+        if (shown) {
             display.setCurrentItem(last); // also brings a new form on screen
         }
-        if (added) {
-            cacheWrite(cacheName(conv), conv, chatLines, CACHE);
-        }
+        cacheWrite(cacheName(conv), conv, chatLines, KEEP);
     }
 
     /** f = {id, out, sender, when, body, image ids} */
