@@ -17,7 +17,7 @@ You need Java, `jar`, `openssl`, `curl` and the MIDP/CLDC libraries from
 location via `MICROEMU_LIB=/path/to/lib`). The compiler (ecj 4.5.1) is downloaded from Maven
 Central on the first build and checked by SHA-256.
 
-    signal/build.sh          # → signal/dist/Signal.jar (only a JAR, no JAD)
+    signal/build.sh          # → signal/dist/Signal.jar (+ optional Signal.jad)
     homeassistant/build.sh
 
 `ecj -target cldc1.1` writes classes with StackMap, so no `preverify` step is needed.
@@ -32,8 +32,9 @@ Everything personal goes into `private/`, which is excluded by `.gitignore`:
 | `homeassistant-url.txt`, `homeassistant-key.txt` | the same for the Home Assistant bridge (`HA-Url` / `HA-Key`) |
 | `gammu-bluetooth.rc` | gammu settings for uploading, template in `tools/gammu-bluetooth.rc.example` |
 
-URL and key end up in the JAR manifest, so the JAR alone is enough on the phone. Without these
-files the apps still build; URL and key are then typed into the settings on the phone.
+URL and key end up only in the JAR manifest, so the JAR alone is enough on the phone. The build
+also writes an optional plain `.jad` (unsigned, no secrets). Without these files the apps still
+build; URL and key are then typed into the settings on the phone.
 
 ## Getting it onto the phone
 
@@ -41,13 +42,12 @@ files the apps still build; URL and key are then typed into the settings on the 
 
 Close the app on the phone first. gammu's final "file does not exist" message is wrong on the 6303i.
 Without Bluetooth: connect the phone over USB as mass storage and run `<app>/COPY.sh`.
-Only the `.jar` goes onto the card (there is no `.jad`); copy it again after every build.
+Only the `.jar` has to go onto the card; copy it again after every build.
 
 ## Unsigned, and what the 6303i allows
 
-The apps are plain JARs without a JAD, so they are unsigned: MIDP 2 keeps the signature in the
-JAD. The phone therefore asks before network access; in the app's settings on the phone
-(*Options → App access*) set network access to "Ask first time" where offered.
+The apps are unsigned. In the app's settings on the phone set network access to "Ask first time"
+("Nur beim ersten Mal fragen"); then it asks once per start, not on every request.
 
 Further limits:
 

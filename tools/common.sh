@@ -1,10 +1,11 @@
 # Shared part of the build.sh scripts, included with "source".
 #
 # build_app NAME PREFIX "extra jars" "extra manifest lines"
-#   compiles src/*.java (CLDC 1.1 / MIDP 2.0) into dist/NAME.jar, nothing else:
-#   only the JAR goes onto the phone, there is no JAD.
+#   compiles src/*.java (CLDC 1.1 / MIDP 2.0) into dist/NAME.jar + dist/NAME.jad.
 #   URL and key from ../private/<app>-url.txt and <app>-key.txt are baked into the
-#   JAR manifest as PREFIX-Url / PREFIX-Key, so nothing has to be typed on the phone.
+#   JAR manifest only, as PREFIX-Url / PREFIX-Key, so nothing has to be typed on the phone.
+#   dist/NAME.jad is optional (the JAR alone installs): plain, unsigned, no secrets,
+#   just the manifest without PREFIX-Url/-Key plus MIDlet-Jar-URL/-Size.
 #
 # ecj -target cldc1.1 writes class version 45.3 including StackMap, so no preverify is needed.
 # The MIDP/CLDC APIs come from MicroEmulator (Arch: AUR package microemulator).
@@ -42,6 +43,11 @@ build_app() {
       true
     } > dist/manifest.mf
     jar cfm "dist/$name.jar" dist/manifest.mf -C build . -C res icon.png
+    { grep -v -e "^$prefix-Url:" -e "^$prefix-Key:" dist/manifest.mf
+      echo "MIDlet-Jar-URL: $name.jar"
+      echo "MIDlet-Jar-Size: $(stat -c %s "dist/$name.jar")"
+    } > "dist/$name.jad"
     rm dist/manifest.mf
-    echo "done: dist/$name.jar ($(stat -c %s "dist/$name.jar") bytes)"
+
+    echo "done: dist/$name.jar (+ optional dist/$name.jad, no secrets)"
 }

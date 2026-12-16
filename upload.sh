@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copies <app>/dist/*.jar (only the JAR, there is no JAD) to the memory card of the 6303i over Bluetooth (gammu)
+# Copies <app>/dist/*.jar (the JAR alone is enough) to the memory card of the 6303i over Bluetooth (gammu)
 # and reads them back to check. Usage: ./upload.sh signal|homeassistant
 # Close the app on the phone first and switch Bluetooth on.
 # gammu's final message "file does not exist" is wrong on this phone; the read-back decides.
