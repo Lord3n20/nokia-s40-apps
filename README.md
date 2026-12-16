@@ -9,6 +9,7 @@ The apps themselves are in German.
 |---|---|---|---|
 | 1 Signal | `signal/` | `nokia-signal-app` | Read and write Signal messages, view and send pictures, take photos with the camera. Encrypted (ChaCha20 + HMAC), because the phone cannot do modern TLS. |
 | 2 Home Assistant | `homeassistant/` | `nokia-bridge-app` | A Home Assistant dashboard as text and small graphs. |
+| 3 SchnellWeg | `schnellweg/` | `nokia-schnellweg-app` | Public transport connections with real time (and walking), details, departures at a stop, and a map picture rendered by the server that can be moved and zoomed with the keys. Start and destination come from search or the favourites. Encrypted like Signal. |
 
 ## Building
 
@@ -19,6 +20,7 @@ Central on the first build and checked by SHA-256.
 
     signal/build.sh          # → signal/dist/Signal.jar (+ optional Signal.jad)
     homeassistant/build.sh
+    schnellweg/build.sh
 
 `ecj -target cldc1.1` writes classes with StackMap, so no `preverify` step is needed.
 
@@ -30,6 +32,7 @@ Everything personal goes into `private/`, which is excluded by `.gitignore`:
 |---|---|
 | `signal-url.txt`, `signal-key.txt` | URL and key of the Signal bridge, baked in as `SG-Url` / `SG-Key` |
 | `homeassistant-url.txt`, `homeassistant-key.txt` | the same for the Home Assistant bridge (`HA-Url` / `HA-Key`) |
+| `schnellweg-url.txt`, `schnellweg-key.txt` | the same for the SchnellWeg bridge (`SW-Url` / `SW-Key`) |
 | `gammu-bluetooth.rc` | gammu settings for uploading, template in `tools/gammu-bluetooth.rc.example` |
 
 URL and key end up only in the JAR manifest, so the JAR alone is enough on the phone. The build
