@@ -1,5 +1,7 @@
 # nokia-s40-apps
 
+> **Archiviert 16.12.2026, nicht mehr in Betrieb.** Server-Seite (Bridges) in [`bridges/`](bridges).
+
 Small Java ME apps (CLDC 1.1 / MIDP 2.0) for a Nokia 6303i classic (Series 40) that talk to today's
 world through their own bridge running in Home Assistant. The bridges live in
 [Lord3n20/server-homeassistant](https://github.com/Lord3n20/server-homeassistant).
